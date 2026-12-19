@@ -68,6 +68,8 @@ window.__ModuleLoader__.load({
 .dshck-brand-trae{background:linear-gradient(135deg,#12141A,#3B4252)}
 .dshck-brand-qoder{background:linear-gradient(135deg,#0EA5A0,#1F7AE0)}
 .dshck-brand-mm{background:linear-gradient(135deg,#F2545B,#7A3BFF)}
+    .dshck-brand-loomy{background:linear-gradient(135deg,#1182E4,#0B5FD0)}
+.dshck-brand-codearts{background:linear-gradient(135deg,#C8102E,#F22E3E)}
 .dshck-card-titles{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 180px}
 .dshck-card-name{font-size:15px;line-height:22px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .dshck-card-sub{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -104,6 +106,7 @@ window.__ModuleLoader__.load({
 .dshck-input{flex:1 1 200px;min-width:0;font:inherit;font-size:13px;line-height:20px;padding:6px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);box-sizing:border-box}
 .dshck-input:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
 .dshck-hint{font-size:11px;line-height:17px;color:var(--dsw-alias-label-secondary)}
+.dshck-diag{padding:8px 16px 0;font-size:11px;line-height:17px;color:var(--dsw-alias-label-secondary);opacity:.85}
 .dshck-loading{padding:16px;font-size:13px;color:var(--dsw-alias-label-secondary);display:flex;align-items:center;gap:8px}
 .dshck-spinner{width:12px;height:12px;border-radius:50%;border:1.6px solid var(--dsw-alias-border-l2);border-top-color:var(--dsw-alias-brand-primary);animation:dshck-spin .8s linear infinite}
 @keyframes dshck-spin{to{transform:rotate(360deg)}}
@@ -128,7 +131,7 @@ window.__ModuleLoader__.load({
     const zh = {
       "nav.panel": "积分签到",
       "page.title": "积分签到中心",
-      "page.desc": "一键为 WorkBuddy、Trae、Qoder、MiniMax Code 的全部账号签到，并查看积分余额与使用情况。",
+      "page.desc": "一键为 WorkBuddy、Trae、Qoder（含国际版）、MiniMax Code、Loomy、华为 CodeArts 的全部账号签到，并查看积分余额与使用情况。",
       "page.refresh": "刷新",
       "page.checkinAll": "一键全部签到",
       "page.checking": "签到中…",
@@ -141,12 +144,31 @@ window.__ModuleLoader__.load({
       "summary.credits": "积分",
       "platform.workbuddy": "WorkBuddy",
       "platform.workbuddyDesc": "CodeBuddy 个人版 · 每日签到 100 积分",
+      "platform.workbuddyGlobal": "WorkBuddy 国际版",
+      "platform.workbuddyGlobalDesc": "国际版账号 · 每日签到领取积分",
       "platform.trae": "Trae",
       "platform.traeDesc": "国内版 · 每日签到领取通用积分",
+      "platform.traeGlobal": "Trae 国际版",
+      "platform.traeGlobalDesc": "国际版（ai）账号 · 每日签到入口",
       "platform.qoder": "Qoder",
       "platform.qoderDesc": "使用 PAT 添加账号 · 每日签到大模型积分",
+      "platform.qoderGlobal": "Qoder 国际版",
+      "platform.qoderGlobalDesc": "国际版账号 · 每日签到大模型积分（需 umid 机器身份）",
       "platform.minimax": "MiniMax Code",
       "platform.minimaxDesc": "本机登录账号 · 每日签到领取积分",
+      "platform.loomy": "Loomy",
+      "platform.loomyDesc": "讯飞 · 桌面端登录账号 · 每日额度积分",
+      "platform.codearts": "华为 CodeArts",
+      "platform.codeartsDesc": "华为云 · 体验版账号 · 每日签到 100 积分",
+      "diag.workbuddy": "排查：依赖连接插件 dsh-connect-workbuddy（路由 /plugins/dsh-connect-workbuddy/*）。提示未安装或 404 时，先在插件中心启用该插件；已启用仍 404 则重启 DSH 桌面端让路由重新注册。",
+      "diag.workbuddyGlobal": "排查：国际版走 dsh-connect-workbuddy 的 region=global 路由（/plugins/dsh-connect-workbuddy/*?region=global）。需在连接插件里登录国际版账号；已启用仍 404 则重启 DSH 桌面端让路由重新注册。",
+      "diag.trae": "排查：依赖连接插件 dsh-connect-trae（路由 /plugins/dsh-connect-trae/*）。提示未安装或 404 时，先在插件中心启用该插件；已启用仍 404 则重启 DSH 桌面端让路由重新注册。",
+      "diag.traeGlobal": "排查：国际版走 dsh-connect-trae 的 region=ai 面板（/plugins/dsh-connect-trae/pool?action=checkin&region=ai）。注意该连接插件当前对 ai 面板声明 checkinSupported=false，签到入口会返回「该区域不支持每日签到」。",
+      "diag.qoder": "排查：依赖连接插件 dsh-connect-qoder（路由 /plugins/dsh-connect-qoder/*）。提示未安装或 404 时，先在插件中心启用该插件；已启用仍 404 则重启 DSH 桌面端让路由重新注册。",
+      "diag.qoderGlobal": "排查：国际版走 dsh-connect-qoder 的 region=qoder 路由（/plugins/dsh-connect-qoder/checkin?region=qoder）。国际版签到行需 umid 机器身份，否则 campaigns 端点只回 VIEW_DETAILS。",
+      "diag.minimax": "排查：依赖连接插件 dsh-connect-minimax（路由 /plugins/dsh-connect-minimax/api/*）。提示未安装或 404 时，先在插件中心启用该插件；已启用仍 404 多半是插件依赖链接失效（重装/更新插件后需重建依赖链接），重启 DSH 桌面端后重试。",
+      "diag.loomy": "排查：数据由签到中心自身提供（路由 /plugins/dsh-checkin-hub/loomy/*），读取 Loomy 桌面端本地登录态。读取失败请确认 Loomy 桌面端已登录，并在插件更新后重启 DSH 桌面端。",
+      "diag.codearts": "排查：数据由签到中心自身提供（路由 /plugins/dsh-checkin-hub/codearts/*）。读取失败请确认华为 CodeArts 体验版账号可用，并在插件更新后重启 DSH 桌面端。",
       "state.signedOut": "未登录",
       "state.notInstalled": "连接插件未安装，请先在插件中心启用",
       "state.loading": "正在读取…",
@@ -160,7 +182,6 @@ window.__ModuleLoader__.load({
       "action.confirmRemove": "确认移除",
       "action.cancel": "取消",
       "action.addAccount": "添加账号",
-      "action.joinPool": "加入号池",
       "action.details": "积分明细",
       "action.hideDetails": "收起明细",
       "account.done": "今日已签到",
@@ -186,7 +207,14 @@ window.__ModuleLoader__.load({
       "add.wbButton": "浏览器登录 WorkBuddy",
       "add.wbWaiting": "等待浏览器授权…",
       "add.opening": "已打开授权页面，请在新窗口完成登录…",
+      "add.qoderDeviceHint": "点击下方按钮在浏览器中批准设备码，无需安装 Qoder 桌面端；登录成功后账号会自动加入。",
+      "add.qoderDeviceButton": "浏览器登录 Qoder（设备码）",
+      "add.qoderDeviceWaiting": "等待设备码授权…",
+      "add.qoderDeviceExpired": "设备码已过期，请重新发起登录",
+      "add.qoderDeviceFailed": "设备登录失败：{reason}",
+      "notice.qoderDeviceDone": "Qoder 账号已添加",
       "notice.checkinNone": "没有可签到的账号",
+      "notice.checkinUnsupported": "该区域不支持每日签到",
       "notice.checkinSummary": "{name}：{claimed} 个账号领取成功，{already} 个今日已签到",
       "notice.checkinFailed": "{name}：{n} 个账号签到失败",
       "notice.removed": "已移除 {name}",
@@ -206,13 +234,12 @@ window.__ModuleLoader__.load({
       "auto.timeLabel": "时间",
       "auto.timeSaved": "自动签到时间已改为 {time}",
       "auto.runDone": "自动签到已执行",
-      "notice.joined": "{name} 已加入号池，可以签到了",
     };
 
     const en = {
       "nav.panel": "Check-in Hub",
       "page.title": "Check-in Hub",
-      "page.desc": "Claim daily credits for every WorkBuddy, Trae, Qoder and MiniMax Code account, then review balances and usage.",
+      "page.desc": "Claim daily credits for every WorkBuddy, Trae, Qoder (including international editions), MiniMax Code, Loomy and Huawei CodeArts account, then review balances and usage.",
       "page.refresh": "Refresh",
       "page.checkinAll": "Check in everywhere",
       "page.checking": "Checking in…",
@@ -225,12 +252,31 @@ window.__ModuleLoader__.load({
       "summary.credits": "credits",
       "platform.workbuddy": "WorkBuddy",
       "platform.workbuddyDesc": "CodeBuddy personal · 100 credits per day",
+      "platform.workbuddyGlobal": "WorkBuddy Global",
+      "platform.workbuddyGlobalDesc": "International account · daily credit claim",
       "platform.trae": "Trae",
       "platform.traeDesc": "CN edition · daily general-credit claim",
+      "platform.traeGlobal": "Trae Global",
+      "platform.traeGlobalDesc": "International (ai) account · daily check-in entry",
       "platform.qoder": "Qoder",
       "platform.qoderDesc": "PAT sign-in · daily model credits",
+      "platform.qoderGlobal": "Qoder Global",
+      "platform.qoderGlobalDesc": "International account · daily model credits (needs umid machine identity)",
       "platform.minimax": "MiniMax Code",
       "platform.minimaxDesc": "Local login account · daily sign-in credits",
+      "platform.loomy": "Loomy",
+      "platform.loomyDesc": "iFlytek · desktop login · daily quota credits",
+      "platform.codearts": "Huawei CodeArts",
+      "platform.codeartsDesc": "Huawei Cloud · trial account · 100 credits per day",
+      "diag.workbuddy": "Troubleshoot: needs connector plugin dsh-connect-workbuddy (routes /plugins/dsh-connect-workbuddy/*). If it shows not-installed or 404, enable the plugin in the plugin center first; if already enabled but still 404, restart the DSH desktop so routes re-register.",
+      "diag.workbuddyGlobal": "Troubleshoot: the international edition uses dsh-connect-workbuddy's region=global route (/plugins/dsh-connect-workbuddy/*?region=global). Sign in to the global account in the connector; if already enabled but still 404, restart the DSH desktop so routes re-register.",
+      "diag.trae": "Troubleshoot: needs connector plugin dsh-connect-trae (routes /plugins/dsh-connect-trae/*). If it shows not-installed or 404, enable the plugin in the plugin center first; if already enabled but still 404, restart the DSH desktop so routes re-register.",
+      "diag.traeGlobal": "Troubleshoot: the international edition uses dsh-connect-trae's region=ai panel (/plugins/dsh-connect-trae/pool?action=checkin&region=ai). Note the connector currently reports checkinSupported=false for the ai panel, so the entry returns 'check-in not supported for this region'.",
+      "diag.qoder": "Troubleshoot: needs connector plugin dsh-connect-qoder (routes /plugins/dsh-connect-qoder/*). If it shows not-installed or 404, enable the plugin in the plugin center first; if already enabled but still 404, restart the DSH desktop so routes re-register.",
+      "diag.qoderGlobal": "Troubleshoot: the international edition uses dsh-connect-qoder's region=qoder route (/plugins/dsh-connect-qoder/checkin?region=qoder). International check-in rows need a umid machine identity; otherwise the campaigns endpoint only returns VIEW_DETAILS.",
+      "diag.minimax": "Troubleshoot: needs connector plugin dsh-connect-minimax (routes /plugins/dsh-connect-minimax/api/*). If it shows not-installed or 404, enable the plugin first; if already enabled but still 404, the plugin's dependency link is likely broken (reinstall/update needs the dependency link rebuilt) — restart the DSH desktop and retry.",
+      "diag.loomy": "Troubleshoot: served by the hub itself (routes /plugins/dsh-checkin-hub/loomy/*), reading Loomy desktop local sign-in. If it fails, confirm Loomy desktop is signed in and restart the DSH desktop after plugin updates.",
+      "diag.codearts": "Troubleshoot: served by the hub itself (routes /plugins/dsh-checkin-hub/codearts/*). If it fails, confirm the Huawei CodeArts trial account is available and restart the DSH desktop after plugin updates.",
       "state.signedOut": "Not signed in",
       "state.notInstalled": "Connect plugin is not installed — enable it in Settings → Plugins",
       "state.loading": "Loading…",
@@ -244,7 +290,6 @@ window.__ModuleLoader__.load({
       "action.confirmRemove": "Confirm",
       "action.cancel": "Cancel",
       "action.addAccount": "Add account",
-      "action.joinPool": "Join pool",
       "action.details": "Credit breakdown",
       "action.hideDetails": "Hide breakdown",
       "account.done": "Checked in",
@@ -270,7 +315,14 @@ window.__ModuleLoader__.load({
       "add.wbButton": "Sign in to WorkBuddy",
       "add.wbWaiting": "Waiting for browser approval…",
       "add.opening": "Authorization page opened — finish signing in there.",
+      "add.qoderDeviceHint": "Approve a device code in your browser — no Qoder desktop app needed. The account is added automatically when it succeeds.",
+      "add.qoderDeviceButton": "Sign in to Qoder (device code)",
+      "add.qoderDeviceWaiting": "Waiting for device-code approval…",
+      "add.qoderDeviceExpired": "Device code expired — please start again",
+      "add.qoderDeviceFailed": "Device sign-in failed: {reason}",
+      "notice.qoderDeviceDone": "Qoder account added",
       "notice.checkinNone": "No account is eligible for check-in",
+      "notice.checkinUnsupported": "Daily check-in is not supported for this region",
       "notice.checkinSummary": "{name}: {claimed} claimed, {already} already done",
       "notice.checkinFailed": "{name}: {n} failed",
       "notice.removed": "Removed {name}",
@@ -290,7 +342,6 @@ window.__ModuleLoader__.load({
       "auto.timeLabel": "Time",
       "auto.timeSaved": "Auto check-in time set to {time}",
       "auto.runDone": "Auto check-in ran",
-      "notice.joined": "{name} joined the pool and can check in now",
     };
 
     function fill(template, vars) {
@@ -305,14 +356,16 @@ window.__ModuleLoader__.load({
     const NAMESPACE = "plugin.dsh-checkin-hub";
     const REGION = "cn";
     const QODER_REGION = "qoder-cn"; /* connector 0.7.x only accepts its region ids */
-    /** Host route that writes one account into the pool membership slot. */
-    const MEMBERSHIP = (key) => `/plugins/dsh-checkin-hub/membership?platform=${encodeURIComponent(key)}&region=${REGION}`;
+    const GLOBAL_REGION = "global"; /* WorkBuddy international edition */
+    const TRAE_GLOBAL_REGION = "ai"; /* Trae international panel */
+    const QODER_GLOBAL_REGION = "qoder"; /* Qoder international edition */
 
     const PLATFORMS = [
       {
         key: "workbuddy",
         nameKey: "platform.workbuddy",
         descKey: "platform.workbuddyDesc",
+        diagKey: "diag.workbuddy",
         brand: "WB",
         brandClass: "dshck-brand-wb",
         usage: `/plugins/dsh-connect-workbuddy/usage?region=${REGION}`,
@@ -321,9 +374,22 @@ window.__ModuleLoader__.load({
         removable: (id) => `/plugins/dsh-connect-workbuddy/pool?action=remove&region=${REGION}&accountId=${encodeURIComponent(id)}`,
       },
       {
+        key: "workbuddy-global",
+        nameKey: "platform.workbuddyGlobal",
+        descKey: "platform.workbuddyGlobalDesc",
+        diagKey: "diag.workbuddyGlobal",
+        brand: "WG",
+        brandClass: "dshck-brand-wb",
+        usage: `/plugins/dsh-connect-workbuddy/usage?region=${GLOBAL_REGION}`,
+        poolCheckin: `/plugins/dsh-connect-workbuddy/pool?action=checkin&region=${GLOBAL_REGION}`,
+        addable: "oauth",
+        removable: (id) => `/plugins/dsh-connect-workbuddy/pool?action=remove&region=${GLOBAL_REGION}&accountId=${encodeURIComponent(id)}`,
+      },
+      {
         key: "trae",
         nameKey: "platform.trae",
         descKey: "platform.traeDesc",
+        diagKey: "diag.trae",
         brand: "TR",
         brandClass: "dshck-brand-trae",
         usage: `/plugins/dsh-connect-trae/usage?region=${REGION}`,
@@ -333,23 +399,70 @@ window.__ModuleLoader__.load({
         removable: (id) => `/plugins/dsh-connect-trae/pool?action=delete&region=${REGION}&accountId=${encodeURIComponent(id)}`,
       },
       {
+        key: "trae-global",
+        nameKey: "platform.traeGlobal",
+        descKey: "platform.traeGlobalDesc",
+        diagKey: "diag.traeGlobal",
+        brand: "TG",
+        brandClass: "dshck-brand-trae",
+        usage: `/plugins/dsh-connect-trae/usage?region=${TRAE_GLOBAL_REGION}`,
+        poolCheckin: `/plugins/dsh-connect-trae/pool?action=checkin&region=${TRAE_GLOBAL_REGION}`,
+        addable: "hint",
+        removable: (id) => `/plugins/dsh-connect-trae/pool?action=delete&region=${TRAE_GLOBAL_REGION}&accountId=${encodeURIComponent(id)}`,
+      },
+      {
         key: "qoder",
         nameKey: "platform.qoder",
         descKey: "platform.qoderDesc",
+        diagKey: "diag.qoder",
         brand: "QD",
         brandClass: "dshck-brand-qoder",
+        addable: "device",
         usage: `/plugins/dsh-connect-qoder/usage?region=${QODER_REGION}`,
         accountUrl: `/plugins/dsh-connect-qoder/account?region=${QODER_REGION}`,
         poolCheckin: `/plugins/dsh-connect-qoder/checkin?region=${QODER_REGION}`,
       },
       {
+        key: "qoder-global",
+        nameKey: "platform.qoderGlobal",
+        descKey: "platform.qoderGlobalDesc",
+        diagKey: "diag.qoderGlobal",
+        brand: "QG",
+        brandClass: "dshck-brand-qoder",
+        addable: "device",
+        usage: `/plugins/dsh-connect-qoder/usage?region=${QODER_GLOBAL_REGION}`,
+        accountUrl: `/plugins/dsh-connect-qoder/account?region=${QODER_GLOBAL_REGION}`,
+        poolCheckin: `/plugins/dsh-connect-qoder/checkin?region=${QODER_GLOBAL_REGION}`,
+      },
+      {
         key: "minimax",
         nameKey: "platform.minimax",
         descKey: "platform.minimaxDesc",
+        diagKey: "diag.minimax",
         brand: "MM",
         brandClass: "dshck-brand-mm",
         usage: "/plugins/dsh-connect-minimax/api/signin",
         poolCheckin: "/plugins/dsh-connect-minimax/api/checkin",
+      },
+      {
+        key: "loomy",
+        nameKey: "platform.loomy",
+        descKey: "platform.loomyDesc",
+        diagKey: "diag.loomy",
+        brand: "LY",
+        brandClass: "dshck-brand-loomy",
+        usage: "/plugins/dsh-checkin-hub/loomy",
+        poolCheckin: "/plugins/dsh-checkin-hub/loomy/checkin",
+      },
+      {
+        key: "codearts",
+        nameKey: "platform.codearts",
+        descKey: "platform.codeartsDesc",
+        diagKey: "diag.codearts",
+        brand: "CA",
+        brandClass: "dshck-brand-codearts",
+        usage: "/plugins/dsh-checkin-hub/codearts",
+        poolCheckin: "/plugins/dsh-checkin-hub/codearts/checkin",
       },
     ];
 
@@ -572,7 +685,13 @@ window.__ModuleLoader__.load({
       const accounts = [];
       for (const region of regionRows) {
         if (!region) continue;
-        if (region.state !== "ok" && region.available !== true) continue;
+        // Only genuinely signed-in Qoder regions count as accounts. A
+        // presentation-only / available-but-unlogged region (state "signed-out")
+        // must not inflate the account total. A device-code login is a real
+        // login too: the account route reports it via device/credentialKind,
+        // not via state (which only reflects desktop-app credentials).
+        const deviceSignedIn = region.credentialKind === "device" && region.device?.state === "ok";
+        if (region.state !== "ok" && !deviceSignedIn) continue;
         const quota = region.addOnQuota || {};
         const checkin = region.checkin || {};
         accounts.push({
@@ -608,7 +727,71 @@ window.__ModuleLoader__.load({
       };
     }
 
-    const VIEWS = { workbuddy: viewOfWorkbuddy, trae: viewOfTrae, qoder: viewOfQoder, minimax: viewOfMinimax };
+    function viewOfLoomy(payload) {
+      // host route /plugins/dsh-checkin-hub/loomy answers with a miniMax-like shape
+      const ok = payload?.ok === true;
+      const signedIn = ok && payload?.signedIn === true;
+      const checkin = payload?.checkin ?? {};
+      const credits = payload?.credits ?? {};
+      const name = payload?.account?.name || "Loomy";
+      const accounts = signedIn
+        ? [
+            {
+              id: "loomy-desktop",
+              name,
+              credits: typeof credits.total === "number" ? credits.total : null,
+              checkedInToday: checkin.todayCheckedIn === true,
+              member: true,
+              current: true,
+              expiringSoon: 0,
+              nearestExpiryMs: null,
+              outOfPool: false,
+            },
+          ]
+        : [];
+      return {
+        signedIn,
+        balance: typeof credits.total === "number" ? credits.total : null,
+        consumed: null,
+        available: null,
+        checkedInToday: checkin.todayCheckedIn === true,
+        checkinActive: checkin.active !== false,
+        streakDays: null,
+        dailyCredit: typeof checkin.amount === "number" ? checkin.amount : null,
+        accounts,
+        packs: packagesOf(credits.packages, (item) => item.packageName),
+        expiringSoon: null,
+        checkinSupported: signedIn && ok,
+        message: payload?.message,
+      };
+    }
+
+    function viewOfCodearts(payload) {
+      // The host proxy returns the same miniMax-like shape as Loomy; only the
+      // synthetic account id differs so React keys / detail rows stay distinct.
+      const view = viewOfLoomy(payload);
+      return {
+        ...view,
+        accounts: view.accounts.map((account) => ({ ...account, id: "codearts-trial" })),
+      };
+    }
+
+    /* Qoder's usage route answers with every registered region; keep the
+     * international card scoped to its own region so the two cards don't
+     * mirror each other. */
+    const viewOfQoderGlobal = (payload) =>
+      viewOfQoder({ ...(payload ?? {}), regions: (payload?.regions ?? []).filter((r) => r?.region === "qoder") });
+    const VIEWS = {
+      workbuddy: viewOfWorkbuddy,
+      "workbuddy-global": viewOfWorkbuddy,
+      trae: viewOfTrae,
+      "trae-global": viewOfTrae,
+      qoder: viewOfQoder,
+      "qoder-global": viewOfQoderGlobal,
+      minimax: viewOfMinimax,
+      loomy: viewOfLoomy,
+      codearts: viewOfCodearts,
+    };
 
     /* ------------------------------------------------------------------ */
     /* components                                                          */
@@ -655,19 +838,6 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { className: "dshck-row-side" },
-          row.member === false
-            ? h(
-                "button",
-                {
-                  type: "button",
-                  className: "dshck-btn dshck-btn-sm dshck-btn-primary",
-                  disabled: props.busy,
-                  title: t("action.joinPool"),
-                  onClick: () => props.onJoinPool(row),
-                },
-                t("action.joinPool"),
-              )
-            : null,
           props.canCheckinOne && !row.checkedInToday
             ? h(
                 "button",
@@ -708,6 +878,7 @@ window.__ModuleLoader__.load({
       const [patName, setPatName] = useState("");
       const [adding, setAdding] = useState(false);
       const [wbLogin, setWbLogin] = useState(null);
+      const [qLogin, setQLogin] = useState(null);
 
       useEffect(() => {
         if (!wbLogin?.loginId) return undefined;
@@ -725,18 +896,8 @@ window.__ModuleLoader__.load({
               if (answer.error) {
                 props.notify("err", props.name + ": " + answer.error);
               } else {
-                // The Host answers {done, accountId, accountName} and has already
-                // stored the credential; the pool slot is still untouched.
-                const label = answer.accountName || answer.accountId || "";
+                const label = answer.account?.accountName || answer.account?.id || "";
                 props.notify("ok", fill(t("notice.wbDone"), { name: label }));
-                if (typeof answer.accountId === "string" && answer.accountId !== "") {
-                  try {
-                    await postJson(MEMBERSHIP(item.key), { accountId: answer.accountId, member: true });
-                    props.notify("ok", fill(t("notice.joined"), { name: label }));
-                  } catch (joinError) {
-                    props.notify("err", fill(t("notice.error"), { name: label, message: joinError?.message || String(joinError) }));
-                  }
-                }
                 props.reload();
               }
             }
@@ -749,6 +910,39 @@ window.__ModuleLoader__.load({
           clearInterval(timer);
         };
       }, [wbLogin?.loginId]);
+
+      useEffect(() => {
+        if (!qLogin) return undefined;
+        let cancelled = false;
+        const timer = setInterval(async () => {
+          try {
+            const answer = await requestJson(`/plugins/dsh-connect-qoder/device-login/poll?region=${encodeURIComponent(qLogin.region)}`);
+            if (cancelled) return;
+            const st = answer?.state;
+            if (st === "authorized") {
+              clearInterval(timer);
+              setQLogin(null);
+              setShowAdd(false);
+              props.notify("ok", t("notice.qoderDeviceDone"));
+              props.reload();
+            } else if (st === "failed") {
+              clearInterval(timer);
+              setQLogin(null);
+              props.notify("err", fill(t("add.qoderDeviceFailed"), { reason: answer?.reason || "" }));
+            } else if (st === "expired") {
+              clearInterval(timer);
+              setQLogin(null);
+              props.notify("warn", t("add.qoderDeviceExpired"));
+            }
+          } catch {
+            /* keep polling: transient poll failures are expected */
+          }
+        }, 2000);
+        return () => {
+          cancelled = true;
+          clearInterval(timer);
+        };
+      }, [qLogin]);
 
       const accounts = view?.accounts ?? [];
       const canRemove = item.removable !== undefined;
@@ -825,7 +1019,14 @@ window.__ModuleLoader__.load({
           "div",
           { className: "dshck-empty" },
           h("div", null, t("state.error") + ": " + state.error),
-          state.status === 404 ? h("div", { className: "dshck-hint" }, t("state.notInstalled")) : null,
+          state.status === 404
+            ? h(
+                "div",
+                { className: "dshck-hint" },
+                t("state.notInstalled"),
+                item.diagKey ? h("div", null, t(item.diagKey)) : null,
+              )
+            : null,
         );
       } else if (!view || accounts.length === 0) {
         body = h(
@@ -852,7 +1053,6 @@ window.__ModuleLoader__.load({
               onAskRemove: (id) => props.onAskRemove(item.key, id),
               onRemove: (row) => props.onRemove(item.key, row),
               onCheckinOne: (row) => props.onCheckinOne(item, row),
-              onJoinPool: (row) => props.onJoinPool(item, row),
             }),
           ),
         );
@@ -952,17 +1152,7 @@ window.__ModuleLoader__.load({
                     const payload = { pat: pat.trim() };
                     if (patName.trim()) payload.name = patName.trim();
                     const answer = await postJson(item.addPath, payload);
-                    const addedName = answer?.accountName || patName.trim() || "";
-                    props.notify("ok", fill(t("notice.added"), { name: addedName }));
-                    // Adding a credential never enrolls it, so put it in the pool here.
-                    if (typeof answer?.accountId === "string" && answer.accountId !== "") {
-                      try {
-                        await postJson(MEMBERSHIP(item.key), { accountId: answer.accountId, member: true });
-                        props.notify("ok", fill(t("notice.joined"), { name: addedName }));
-                      } catch (joinError) {
-                        props.notify("err", fill(t("notice.error"), { name: addedName, message: joinError?.message || String(joinError) }));
-                      }
-                    }
+                    props.notify("ok", fill(t("notice.added"), { name: answer?.accountName || patName.trim() || "" }));
                     setPat("");
                     setPatName("");
                     setShowAdd(false);
@@ -1019,6 +1209,54 @@ window.__ModuleLoader__.load({
               : null,
           ),
         );
+      } else if (showAdd && item.addable === "device") {
+        addUi = h(
+          "div",
+          { className: "dshck-form" },
+          h("div", { className: "dshck-hint" }, t("add.qoderDeviceHint")),
+          h(
+            "div",
+            { className: "dshck-form-row" },
+            h(
+              "button",
+              {
+                type: "button",
+                className: "dshck-btn",
+                disabled: Boolean(qLogin),
+                onClick: async () => {
+                  try {
+                    const answer = await postJson(`/plugins/dsh-connect-qoder/device-login/start`, { region: QODER_REGION });
+                    const url = answer?.authUrl;
+                    if (url && typeof window !== "undefined") window.open(url, "_blank", "noopener,noreferrer");
+                    setQLogin({ region: answer?.region || QODER_REGION });
+                    props.notify("warn", t("add.opening"));
+                  } catch (error) {
+                    props.notify("err", props.name + ": " + (error?.message || String(error)));
+                  }
+                },
+              },
+              qLogin ? t("add.qoderDeviceWaiting") : t("add.qoderDeviceButton"),
+            ),
+            qLogin
+              ? h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dshck-btn dshck-btn-ghost",
+                    onClick: async () => {
+                      setQLogin(null);
+                      try {
+                        await postJson(`/plugins/dsh-connect-qoder/device-login/cancel`, { region: QODER_REGION });
+                      } catch {
+                        /* cancel is best-effort; local polling is already stopped */
+                      }
+                    },
+                  },
+                  t("action.cancel"),
+                )
+              : null,
+          ),
+        );
       } else if (showAdd && item.addable === "hint") {
         addUi = h("div", { className: "dshck-form" }, h("div", { className: "dshck-hint" }, t("add.traeHint")));
       }
@@ -1027,6 +1265,7 @@ window.__ModuleLoader__.load({
         "section",
         { className: "dshck-card" },
         head,
+        item.diagKey ? h("div", { className: "dshck-diag" }, t(item.diagKey)) : null,
         h("div", { className: "dshck-card-body" }, body),
         addUi,
         details,
@@ -1153,6 +1392,8 @@ window.__ModuleLoader__.load({
                   if (target) {
                     if (row.state) target.state = row.state;
                     if (row.identity) target.identity = row.identity;
+                    if (row.device) target.device = row.device;
+                    if (row.credentialKind) target.credentialKind = row.credentialKind;
                   }
                 }
               } catch (_e) {}
@@ -1266,7 +1507,7 @@ window.__ModuleLoader__.load({
               error?.body?.reason === "no-members" || error?.body?.reason === "no-live-members"
                 ? t("notice.checkinNone")
                 : error?.body?.reason === "checkin-unsupported"
-                  ? t("state.notInstalled")
+                  ? t("notice.checkinUnsupported")
                   : message;
             pushNotice("err", fill(t("notice.error"), { name: label, message: reason }));
             return { claimed: 0, already: 0, failed: 0, rows: [] };
@@ -1298,22 +1539,6 @@ window.__ModuleLoader__.load({
           }
         },
         [load, pushNotice, runPoolCheckin, t],
-      );
-
-      const joinPool = useCallback(
-        async (item, row) => {
-          setBusyOf((prev) => ({ ...prev, [item.key]: true }));
-          try {
-            await postJson(MEMBERSHIP(item.key), { accountId: row.id, member: true });
-            pushNotice("ok", fill(t("notice.joined"), { name: row.name }));
-            await load(item.key, true);
-          } catch (error) {
-            pushNotice("err", fill(t("notice.error"), { name: t(item.nameKey), message: error?.message || String(error) }));
-          } finally {
-            if (aliveRef.current) setBusyOf((prev) => ({ ...prev, [item.key]: false }));
-          }
-        },
-        [load, pushNotice, t],
       );
 
       const checkinAll = useCallback(async () => {
@@ -1470,7 +1695,6 @@ window.__ModuleLoader__.load({
               onCheckinOne: checkinOne,
               onAskRemove: (key, id) => setConfirmRemove({ key, id }),
               onRemove: (key, row) => removeAccount(key, row),
-              onJoinPool: joinPool,
             }),
           ),
         ),

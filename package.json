@@ -1,8 +1,8 @@
 {
   "name": "dsh-checkin-hub",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "type": "module",
-  "description": "Sidebar check-in hub for WorkBuddy, Trae, Qoder and MiniMax Code credits, with a daily auto check-in scheduler",
+  "description": "Sidebar check-in hub for WorkBuddy, Trae, Qoder, MiniMax Code, Loomy and CodeArts, including international editions",
   "main": "index.js",
   "icon": "icon.svg",
   "exports": {
@@ -43,13 +43,10 @@
     "dsh-plugin",
     "deepseek-harness",
     "checkin",
-    "check-in",
     "credits",
     "workbuddy",
     "trae",
     "qoder",
-    "minimax",
-    "scheduler",
     "sidebar"
   ],
   "repository": {

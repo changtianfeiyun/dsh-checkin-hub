@@ -6,15 +6,7 @@
  * HTTP routes (/plugins/dsh-connect-workbuddy/..., /plugins/dsh-connect-trae/...,
  * /plugins/dsh-connect-qoder/...). It owns no credentials and no upstream clients.
  *
- * This host half additionally owns two host-only duties a UI plugin cannot do
- * for itself:
- *
- * 1. POOL MEMBERSHIP — adding an account only stores the credential; every
- *    connect plugin keeps "which accounts take part in the daily check-in" in
- *    its own Config slot (regions.<region>.pool.memberAccountIds), and only the
- *    Host settings service can write that slot.
- *
- * 2. the DAILY AUTO CHECK-IN scheduler:
+ * This host half additionally owns the DAILY AUTO CHECK-IN scheduler:
  *   - once the configured local time (default 10:00 Asia/Shanghai) has passed,
  *     it claims the daily credits on all three platforms;
  *   - a run missed while the app was closed is caught up on the next mount;
@@ -22,7 +14,9 @@
  *     pauses it with POST .../schedule/settings, and triggers a run with
  *     POST .../schedule/run.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFileSync } from "node:fs";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -31,13 +25,70 @@ const DEFAULT_TIME = "10:00";
 const DEFAULT_TIMEZONE = "Asia/Shanghai";
 const TICK_MS = 60000;
 
+/* Loomy (iFlytek) — the desktop app keeps its session token in the Electron
+ * localStorage leveldb; reuse it so no extra login is needed. */
+const LOOMY_API_BASE = "https://loomyad.xunfei.cn/api/v1";
+const LOOMY_OK_CODE = "000000";
+const LOOMY_LEVELDB = join(
+  process.env.APPDATA || join(homedir(), "AppData", "Roaming"),
+  "Loomy", "Local Storage", "leveldb",
+);
+
 /** The claim routes, in the order the panel lists them. */
 const PROVIDERS = [
   { key: "trae", label: "Trae", path: "/plugins/dsh-connect-trae/pool?action=checkin&region=cn" },
+  { key: "trae-global", label: "Trae 国际版", path: "/plugins/dsh-connect-trae/pool?action=checkin&region=ai" },
   { key: "workbuddy", label: "WorkBuddy", path: "/plugins/dsh-connect-workbuddy/pool?action=checkin&region=cn" },
+  { key: "workbuddy-global", label: "WorkBuddy 国际版", path: "/plugins/dsh-connect-workbuddy/pool?action=checkin&region=global" },
   { key: "qoder", label: "Qoder", path: "/plugins/dsh-connect-qoder/checkin?region=qoder-cn" },
+  { key: "qoder-global", label: "Qoder 国际版", path: "/plugins/dsh-connect-qoder/checkin?region=qoder" },
   { key: "minimax", label: "MiniMax Code", path: "/plugins/dsh-connect-minimax/api/checkin" },
+  { key: "loomy", label: "Loomy", path: API_BASE + "/loomy/checkin" },
+  { key: "codearts", label: "华为 CodeArts", path: API_BASE + "/codearts/checkin" },
 ];
+
+/* ------------------------------------------------------------------ */
+/* Loopback credential for the hub's own inner calls                     */
+/* ------------------------------------------------------------------ */
+/* Every DSH WebServer route answers with the `required` authentication
+ * policy unless it declares `auth: "anonymous"`, so the hub's own
+ * credential-less call to a connect plugin's loopback route is refused with
+ * HTTP 401 before that route's handler ever runs. The hub therefore
+ * registers its own Connection credential provider — the same registry the
+ * browser login uses — and presents a per-process secret on every inner
+ * call. The secret never leaves this process: it is not written to disk and
+ * never sent to the browser. */
+const LOOPBACK_TOKEN_HEADER = "x-dsh-checkin-hub-token";
+const LOOPBACK_TOKEN = randomBytes(32).toString("base64url");
+const LOOPBACK_ALLOWED_PREFIXES = [
+  "/api/codearts/",
+  "/plugins/dsh-connect-trae/",
+  "/plugins/dsh-connect-workbuddy/",
+  "/plugins/dsh-connect-qoder/",
+  "/plugins/dsh-connect-minimax/",
+];
+
+/** Headers every inner call presents to the host's credential providers. */
+function loopbackAuthHeaders(extra) {
+  return { ...(extra ?? {}), [LOOPBACK_TOKEN_HEADER]: LOOPBACK_TOKEN };
+}
+
+/** The hub may only speak for the routes it actually calls. */
+function loopbackPathAllowed(url) {
+  if (url === undefined || url === null) return false;
+  const href = typeof url === "string" ? url : (typeof url.href === "string" ? url.href : undefined);
+  if (href === undefined) return false;
+  let pathname;
+  if (href.startsWith("/")) pathname = href.split("?")[0];
+  else {
+    try {
+      pathname = new URL(href).pathname;
+    } catch {
+      return false;
+    }
+  }
+  return LOOPBACK_ALLOWED_PREFIXES.some((prefix) => pathname === prefix.slice(0, -1) || pathname.startsWith(prefix));
+}
 
 function dataDir() {
   const override = process.env.DSH_CHECKIN_HUB_DATA_DIR;
@@ -47,6 +98,15 @@ function dataDir() {
 
 function statePath() {
   return join(dataDir(), "scheduler.json");
+}
+
+/** One JSON line of evidence per inner call: status only, never a token. */
+function logInnerCall(entry) {
+  try {
+    appendFileSync(join(dataDir(), "inner-calls.log"), JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n", "utf8");
+  } catch {
+    /* evidence is best effort, never fatal for the check-in flow */
+  }
 }
 
 function minutesOf(time) {
@@ -130,6 +190,268 @@ function readBody(req) {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* Loomy (iFlytek) — read the desktop session + talk to the points API    */
+/* ------------------------------------------------------------------ */
+
+/** YYYY-MM-DD of the current UTC+8 day (Loomy daily cycle uses Beijing date). */
+function loomyToday() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * The Loomy Electron app stores `loomy-auth-session` =
+ * {"phone","maskedPhone","session","userid","loggedInAt"} in its localStorage
+ * leveldb. Values may be single-byte ASCII or UTF-16 (NUL-interleaved), and
+ * the log rotates, so scan every .log/.ldb (newest first) and take the LAST
+ * occurrence of the key with a session string.
+ */
+async function readLoomyCredential() {
+  let names;
+  try {
+    names = (await readdir(LOOMY_LEVELDB)).filter((name) => /\.(log|ldb)$/.test(name));
+  } catch {
+    return null;
+  }
+  const withStat = [];
+  for (const name of names) {
+    try {
+      const info = await stat(join(LOOMY_LEVELDB, name));
+      withStat.push({ name, mtime: info.mtimeMs });
+    } catch {
+      /* ignore a file that disappeared between readdir and stat */
+    }
+  }
+  withStat.sort((a, b) => b.mtime - a.mtime);
+  for (const { name } of withStat) {
+    let raw;
+    try {
+      raw = (await readFile(join(LOOMY_LEVELDB, name))).toString("latin1");
+    } catch {
+      continue;
+    }
+    for (const text of [raw, raw.replace(/\x00/g, "")]) {
+      const positions = [];
+      const re = /loomy-auth-session/g;
+      let match;
+      while ((match = re.exec(text)) !== null) positions.push(match.index);
+      for (let i = positions.length - 1; i >= 0; i--) {
+        const tail = text.slice(positions[i], positions[i] + 1500);
+        const session = /"session"\s*:\s*"([^"]+)"/.exec(tail);
+        if (!session || !session[1]) continue;
+        const userid = /"userid"\s*:\s*"([^"]+)"/.exec(tail);
+        const phone = /"phone"\s*:\s*"([^"]+)"/.exec(tail);
+        return { token: session[1], userid: userid ? userid[1] : "", phone: phone ? phone[1] : "" };
+      }
+    }
+  }
+  return null;
+}
+
+async function loomyFetch(path2, init, token) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const headers = { Accept: "application/json", token };
+    const options = { method: (init && init.method) || "GET", headers, signal: controller.signal };
+    if (init && init.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(init.body);
+    }
+    const response = await fetch(LOOMY_API_BASE + path2, options);
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) throw new Error("Loomy HTTP " + response.status);
+    if (!payload || payload.code !== LOOMY_OK_CODE) {
+      throw new Error(payload && (payload.desc || payload.message) ? (payload.desc || payload.message) : "Loomy error " + (payload && payload.code ? payload.code : "?"));
+    }
+    return (payload.data && typeof payload.data === "object") ? payload.data : {};
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Read-only usage payload consumed by viewOfLoomy(client.js). */
+async function loomyUsage(token, cred) {
+  const records = await loomyFetch("/points/records?pageNo=1&pageSize=20&recordType=all", null, token).catch(() => null);
+  const balance = records === null
+    ? await loomyFetch("/points/balance", null, token).catch(() => null)
+    : null;
+  const info = records || balance || {};
+  const permanent = Number(info.balance) || 0;
+  const daily = Number(info.dailyBalance) || 0;
+  const total = Number(info.availableBalance) || permanent + daily;
+  const list = Array.isArray(records && records.list) ? records.list : [];
+  const today = loomyToday();
+  let cycleDate = "";
+  for (const row of list) {
+    const d = String((row && row.dailyCycleDate) || "");
+    if (d > cycleDate) cycleDate = d;
+  }
+  const todayCheckedIn = cycleDate.length > 0 && cycleDate.startsWith(today);
+  const amount = (() => {
+    const hit = list.find((row) => String((row && row.dailyCycleDate) || "").startsWith(today) && Number(row && row.pointsActual) > 0);
+    return hit ? Number(hit.pointsActual) : (daily || null);
+  })();
+  return {
+    ok: true,
+    signedIn: true,
+    account: { name: cred.phone || cred.userid || "Loomy", userid: cred.userid, phone: cred.phone },
+    credits: {
+      total,
+      permanent,
+      daily,
+      packages: [
+        { packageName: "永久积分", remain: permanent },
+        { packageName: "每日赠送积分", remain: daily },
+      ],
+    },
+    checkin: {
+      active: true,
+      todayCheckedIn,
+      amount,
+      todayCredit: todayCheckedIn ? daily : 0,
+      streakDays: 0,
+      dailyCycleDate: cycleDate,
+    },
+  };
+}
+
+/** Claim today's daily quota; answer shape fits both claimOne and runPoolCheckin. */
+async function loomyCheckin(token, cred) {
+  const data = await loomyFetch("/points/first-login", { method: "POST", body: {} }, token);
+  const already = data && data.alreadyProcessed === true;
+  const quota = Number(data && data.dailyQuota) || 0;
+  const consumed = Number(data && data.dailyConsumed) || 0;
+  const credit = already ? 0 : Math.max(0, quota - consumed) || quota;
+  return {
+    ok: true,
+    rows: [{ accountName: cred.phone || cred.userid || "Loomy", status: already ? "already" : "claimed", credit }],
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Huawei CodeArts — proxy the already-installed dsh-codearts plugin      */
+/* ------------------------------------------------------------------ */
+
+const CODEARTS_STATUS_PATH = "/api/codearts/status";
+const CODEARTS_CLAIM_PATH = "/api/codearts/claim";
+
+/**
+ * Read-only usage payload consumed by viewOfLoomy(client.js).
+ * dsh-codearts owns the credentials (HMAC/DPoP/refresh); this host half only
+ * forwards its loopback routes so the hub stores no secret at all.
+ */
+async function codeartsUsage(origin) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  let payload;
+  try {
+    const response = await fetch(origin + CODEARTS_STATUS_PATH, {
+      headers: loopbackAuthHeaders({ Accept: "application/json" }),
+      signal: controller.signal,
+    });
+    logInnerCall({ call: "codearts-status", status: response.status });
+    if (!response.ok) {
+      return {
+        ok: false,
+        signedIn: false,
+        error: "codearts-status-http",
+        message: "CodeArts 状态接口 HTTP " + response.status,
+      };
+    }
+    payload = await response.json().catch(() => null);
+  } catch (error) {
+    return {
+      ok: false,
+      signedIn: false,
+      error: "codearts-status-failed",
+      message: "CodeArts 插件未就绪：" + (error?.message ?? String(error)),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!payload || typeof payload !== "object") {
+    return { ok: false, signedIn: false, error: "codearts-empty", message: "CodeArts 状态为空" };
+  }
+  const signedIn = payload.status === "signed-in";
+  const accounts = Array.isArray(payload.accounts) ? payload.accounts : [];
+  const name = accounts.find((a) => a && (a.userName || a.id))?.userName
+    || accounts[0]?.id || "CodeArts";
+  const credits = payload.credits && typeof payload.credits === "object" ? payload.credits : {};
+  const wallet = credits.credits && typeof credits.credits === "object" ? credits.credits : {};
+  const welfare = credits.welfare && typeof credits.welfare === "object" ? credits.welfare : {};
+  const total = typeof wallet.total?.remain === "number" ? wallet.total.remain : null;
+  const basic = typeof wallet.basic?.remain === "number" ? wallet.basic.remain : null;
+  const bonus = typeof wallet.bonus?.remain === "number" ? wallet.bonus.remain : null;
+  const packages = [
+    { packageName: "基础积分包", remain: basic },
+    { packageName: "赠送积分包", remain: bonus },
+  ].filter((item) => item.remain !== null);
+  if (total !== null && packages.length === 0) {
+    packages.push({ packageName: "积分余额", remain: total });
+  }
+  return {
+    ok: true,
+    signedIn,
+    account: { name, id: accounts[0]?.id || name },
+    credits: { total, packages },
+    checkin: {
+      active: wallet.isCreditPackage !== false,
+      todayCheckedIn: welfare.claimedToday === true,
+      amount: typeof welfare.amount === "number" ? welfare.amount : null,
+    },
+    planName: wallet.planName || null,
+    message: signedIn ? undefined : (payload.label || "CodeArts 未登录或凭据已过期"),
+  };
+}
+
+async function codeartsClaim(origin) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  let answer;
+  try {
+    const response = await fetch(origin + CODEARTS_CLAIM_PATH, {
+      method: "POST",
+      headers: loopbackAuthHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
+      body: "{}",
+      signal: controller.signal,
+    });
+    logInnerCall({ call: "codearts-claim", status: response.status });
+    if (!response.ok) {
+      return {
+        ok: false,
+        rows: [{ status: "failed", credit: 0 }],
+        message: "CodeArts 签到接口 HTTP " + response.status,
+      };
+    }
+    answer = await response.json().catch(() => null);
+  } catch (error) {
+    return {
+      ok: false,
+      rows: [{ status: "failed", credit: 0 }],
+      message: "CodeArts 插件未就绪：" + (error?.message ?? String(error)),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+  const rows = Array.isArray(answer?.results) && answer.results.length > 0
+    ? answer.results
+    : [{ state: answer?.state, amount: answer?.amount, ok: answer?.ok }];
+  const mapped = rows.map((item) => {
+    const state = String(item?.state || "");
+    let status = "failed";
+    if (state === "claimed" || item?.claimed === true) status = "claimed";
+    else if (state === "already" || state === "unavailable" && answer?.ok === true) status = "already";
+    const credit = status === "claimed" ? (Number(item?.amount) || Number(answer?.amount) || 0) : 0;
+    return { accountName: "CodeArts", status, credit };
+  });
+  return {
+    ok: mapped.every((row) => row.status !== "failed"),
+    rows: mapped,
+    message: answer?.message || undefined,
+  };
+}
+
 /**
  * Claim one platform. Both answer shapes are normalised to counts:
  * { rows: [{ status }] } for the pool platforms and
@@ -149,9 +471,10 @@ async function claimOne(origin, provider) {
   try {
     response = await fetch(origin + provider.path, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: loopbackAuthHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
       body: "{}",
     });
+    logInnerCall({ call: "claim:" + provider.key, status: response.status });
   } catch (error) {
     row.failed = 1;
     row.message = error?.message ?? String(error);
@@ -335,186 +658,27 @@ function createScheduler(ctx) {
   return { snapshot, run, tick, saveSettings, start, stop, load };
 }
 
-/* ------------------------------------------------------------------ */
-/* pool membership (host-only: only the settings service can write it)  */
-/* ------------------------------------------------------------------ */
-
-const MEMBERSHIP_PATH = "/plugins/dsh-checkin-hub/membership";
-
-/** Package name whose Config row owns each platform's pool slot. */
-const PLATFORM_PACKAGES = {
-  workbuddy: "dsh-connect-workbuddy",
-  trae: "dsh-connect-trae",
-  qoder: "dsh-connect-qoder",
-};
-
-const REGION_PATTERN = /^[a-z][a-z0-9-]{0,23}$/;
-const MAX_BODY_BYTES = 64 * 1024;
-
-function sendJson(res, status, body) {
-  if (res.writableEnded || res.destroyed) return;
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
-  res.end(JSON.stringify(body));
-}
-
-function isPlainRecord(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-/** Config values may be schemastery volatiles; unwrap the reactive `.get()`. */
-function unwrap(value) {
-  if (value !== null && typeof value === "object" && typeof value.get === "function") {
-    try {
-      return value.get();
-    } catch {
-      return value;
-    }
-  }
-  return value;
-}
-
-/** Same rule the connect plugins apply: an absent Origin is a local caller. */
-function loopbackOrigin(req) {
-  const origin = req.headers.origin;
-  if (origin === undefined) return true;
-  return /^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || /^http:\/\/localhost:\d+$/.test(origin);
-}
-
-function readBodyCapped(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let size = 0;
-    let over = false;
-    req.on("data", (chunk) => {
-      if (over) return;
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        over = true;
-        reject(new Error("request body too large"));
-        req.resume();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      if (!over) resolve(Buffer.concat(chunks).toString("utf8"));
-    });
-    req.on("error", reject);
-  });
-}
-
-/**
- * Find the Config row of one connect plugin.
- *
- * Loader entry ids are profile-scoped (`include:dsh-connect-qoder`), so the row
- * is matched by substring — exactly what the connect plugins do when they look
- * up their own namespace.
- */
-function settingsRowOf(settings, packageName) {
-  let rows = [];
-  try {
-    rows = settings.describe() ?? [];
-  } catch {
-    return undefined;
-  }
-  return rows.find((row) => String(row.ns ?? "").includes(packageName));
-}
-
-/**
- * Append or drop one account id in `regions.<region>.pool.memberAccountIds`.
- *
- * The write is a single path-level `set` of that array, so every sibling field
- * of the pool slot — `enabled`, `targetModelId`, `orderAccountIds`,
- * `probeInputTokens`, `autoCheckin` — keeps whatever the connect plugin put
- * there. Replacing the whole slot (what `__save` on the connect plugins does)
- * would silently reset the probe budget and the account order.
- */
-async function updateMembership(settings, packageName, region, accountId, member) {
-  const row = settingsRowOf(settings, packageName);
-  if (row === undefined) {
-    return { ok: false, status: 503, error: `${packageName} settings namespace is unavailable` };
-  }
-  const value = unwrap(row.value) ?? {};
-  const regions = isPlainRecord(value.regions) ? value.regions : {};
-  const slot = isPlainRecord(regions[region]) ? regions[region] : {};
-  const pool = isPlainRecord(slot.pool) ? slot.pool : {};
-  const current = Array.isArray(pool.memberAccountIds)
-    ? pool.memberAccountIds.filter((id) => typeof id === "string" && id !== "")
-    : [];
-
-  if (!member && !current.includes(accountId)) {
-    return { ok: true, status: 200, memberAccountIds: current };
-  }
-  if (member && current.includes(accountId)) {
-    return { ok: true, status: 200, memberAccountIds: current };
-  }
-
-  const next = member ? [...current, accountId] : current.filter((id) => id !== accountId);
-  const ops = [{ op: "set", path: ["regions", region, "pool", "memberAccountIds"], value: next }];
-  // A pool whose switch is off would accept the id but still check in nothing.
-  if (member && pool.enabled !== true) {
-    ops.push({ op: "set", path: ["regions", region, "pool", "enabled"], value: true });
-  }
-  await settings.mutate(row.ns, ops, undefined);
-  return { ok: true, status: 200, memberAccountIds: next };
-}
-
-function handleMembership(ctx) {
-  return async (req, res) => {
-    if (req.method !== "POST") return sendJson(res, 405, { error: "method not allowed" });
-    if (!loopbackOrigin(req)) return sendJson(res, 403, { error: "forbidden" });
-
-    const url = new URL(req.url ?? "/", "http://127.0.0.1");
-    const platform = url.searchParams.get("platform") ?? "";
-    const region = url.searchParams.get("region") ?? "cn";
-    const packageName = PLATFORM_PACKAGES[platform];
-    if (packageName === undefined) {
-      return sendJson(res, 400, { error: "platform must be workbuddy, trae or qoder" });
-    }
-    if (!REGION_PATTERN.test(region)) {
-      return sendJson(res, 400, { error: "region must be a lowercase region id" });
-    }
-
-    const settings = ctx.get?.("settings");
-    if (settings === undefined) {
-      return sendJson(res, 503, { error: "settings service is unavailable to this plugin" });
-    }
-
-    let body;
-    try {
-      const text = await readBodyCapped(req);
-      body = text === "" ? {} : JSON.parse(text);
-    } catch {
-      return sendJson(res, 400, { error: "invalid JSON body" });
-    }
-    const accountId = typeof body?.accountId === "string" ? body.accountId.trim() : "";
-    if (accountId === "" || accountId.length > 200) {
-      return sendJson(res, 400, { error: "accountId must be a non-empty string" });
-    }
-    const member = body?.member !== false;
-
-    try {
-      const result = await updateMembership(settings, packageName, region, accountId, member);
-      if (result.ok === false) {
-        return sendJson(res, result.status ?? 500, { error: result.error ?? "pool write failed" });
-      }
-      return sendJson(res, 200, {
-        ok: true,
-        platform,
-        region,
-        accountId,
-        member,
-        memberAccountIds: result.memberAccountIds,
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return sendJson(res, 500, { error: message });
-    }
-  };
-}
-
-
 export function apply(ctx) {
+  /* Present the hub's per-process secret to the host's credential registry so
+   * the inner calls above are admitted as an owner Peer. The provider only
+   * answers for the routes the hub actually calls. */
+  ctx.inject(["connection", "connection.authentication"], (connCtx) => {
+    const peer = connCtx.connection.createPeer({ principal: { kind: "owner" } });
+    connCtx.connection.authentication.register({
+      authenticate(request) {
+        const headers = request.headers;
+        const raw = headers instanceof Headers
+          ? headers.get(LOOPBACK_TOKEN_HEADER)
+          : headers[LOOPBACK_TOKEN_HEADER];
+        const presented = Array.isArray(raw) ? raw[0] : raw;
+        if (typeof presented !== "string" || presented.length !== LOOPBACK_TOKEN.length) return undefined;
+        if (!timingSafeEqual(Buffer.from(presented, "ascii"), Buffer.from(LOOPBACK_TOKEN, "ascii"))) return undefined;
+        if (!loopbackPathAllowed(request.url)) return undefined;
+        return peer;
+      },
+    });
+  });
+
   ctx.inject(["webServer"], (webCtx) => {
     const scheduler = createScheduler(webCtx);
     const ready = scheduler.load().then(() => {
@@ -553,25 +717,95 @@ export function apply(ctx) {
       },
     });
 
-    // Pool membership: the panel posts here after an account is added, and when
-    // the user joins an out-of-pool account back in.
-    const disposeMembership = webCtx.webServer.register({
+    /* Loomy: read usage / claim daily quota directly from the desktop
+     * session token. Both routes are served by this same host so the client
+     * needs no extra connector plugin. */
+    const disposeLoomyUsage = webCtx.webServer.register({
       kind: "exact",
-      path: MEMBERSHIP_PATH,
-      handler: handleMembership(ctx),
+      path: API_BASE + "/loomy",
+      handler: async (req, res) => {
+        if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
+        try {
+          const cred = await readLoomyCredential();
+          if (!cred || !cred.token) {
+            return json(res, 200, { ok: false, signedIn: false, error: "loomy-not-signed-in", message: "Loomy 桌面端未登录" });
+          }
+          const payload = await loomyUsage(cred.token, cred);
+          json(res, 200, payload);
+        } catch (error) {
+          json(res, 200, { ok: false, signedIn: false, error: "loomy-read-failed", message: error?.message ?? String(error) });
+        }
+      },
+    });
+
+    const disposeLoomyCheckin = webCtx.webServer.register({
+      kind: "exact",
+      path: API_BASE + "/loomy/checkin",
+      handler: async (req, res) => {
+        if (req.method !== "POST") return json(res, 405, { error: "method not allowed" });
+        try {
+          const cred = await readLoomyCredential();
+          if (!cred || !cred.token) {
+            return json(res, 200, { ok: false, rows: [{ status: "failed" }], message: "Loomy 桌面端未登录" });
+          }
+          const answer = await loomyCheckin(cred.token, cred);
+          json(res, 200, answer);
+        } catch (error) {
+          json(res, 200, { ok: false, rows: [{ status: "failed" }], message: error?.message ?? String(error) });
+        }
+      },
+    });
+
+    /* Huawei CodeArts: forward usage / claim through dsh-codearts' own
+     * loopback routes. The hub never touches AK/SK/DPoP credentials. */
+    const originOf = () => {
+      try {
+        return webCtx.webServer.getOrigin();
+      } catch {
+        return "";
+      }
+    };
+
+    const disposeCodeartsUsage = webCtx.webServer.register({
+      kind: "exact",
+      path: API_BASE + "/codearts",
+      handler: async (req, res) => {
+        if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
+        try {
+          const payload = await codeartsUsage(originOf());
+          json(res, 200, payload);
+        } catch (error) {
+          json(res, 200, { ok: false, signedIn: false, error: "codearts-read-failed", message: error?.message ?? String(error) });
+        }
+      },
+    });
+
+    const disposeCodeartsCheckin = webCtx.webServer.register({
+      kind: "exact",
+      path: API_BASE + "/codearts/checkin",
+      handler: async (req, res) => {
+        if (req.method !== "POST") return json(res, 405, { error: "method not allowed" });
+        try {
+          const answer = await codeartsClaim(originOf());
+          json(res, 200, answer);
+        } catch (error) {
+          json(res, 200, { ok: false, rows: [{ status: "failed", credit: 0 }], message: error?.message ?? String(error) });
+        }
+      },
     });
 
     webCtx.effect(() => () => {
       disposeSchedule();
       disposeRun();
       disposeSettings();
-      disposeMembership();
+      disposeLoomyUsage();
+      disposeLoomyCheckin();
+      disposeCodeartsUsage();
+      disposeCodeartsCheckin();
       scheduler.stop();
     });
 
-    ctx.logger?.info?.(
-      "dsh-checkin-hub: daily auto check-in scheduler + pool membership mounted",
-    );
+    ctx.logger?.info?.("dsh-checkin-hub: daily auto check-in scheduler mounted");
   });
 
   ctx.effect(() => {
